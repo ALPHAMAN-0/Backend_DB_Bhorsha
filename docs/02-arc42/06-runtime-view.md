@@ -1,37 +1,37 @@
 # 6. Runtime View
 
-Four scenarios show how the parts work at run time. Scenario 3 describes the backend's seat transaction. It is shown here because the database rules exist to support it. The code that runs it is in the backend repository, not in this one.
+This section shows how the parts work at run time in four scenarios. Scenario 3 describes the backend's seat transaction. It is shown here because the database rules exist to support it. The code that runs it is in the backend repository, not in this one.
 
 ## Scenario 1: first start of the container with an empty volume
 
-The Postgres entrypoint runs the SQL files copied from `db/init/` (into the image's docker-entrypoint-initdb.d folder) only when the data folder is empty. The healthcheck turns green only after the load finishes, because Postgres listens on a socket only during init.
+The Postgres entrypoint runs the SQL files copied from `db/init/` (into the image's `docker-entrypoint-initdb.d` folder) only when the data folder is empty. The healthcheck turns green only after the load finishes, because Postgres listens on a socket only during init.
 
 ```mermaid
 sequenceDiagram
     autonumber
-    actor User
+    actor Developer
     participant Compose as Docker Compose
-    participant Container as bhorsha-db container
-    participant Volume as pgdata volume
+    participant DB as PostgreSQL Database
+    participant Vol as Data Volume
     participant Health as HEALTHCHECK
 
-    User->>Compose: docker compose up -d
-    Compose->>Container: start image with POSTGRES_PASSWORD from .env
-    Container->>Volume: is the data folder empty
+    Developer->>Compose: docker compose up -d
+    Compose->>DB: start image with POSTGRES_PASSWORD from .env
+    DB->>Vol: is the data folder empty
     alt empty volume
-        Container->>Volume: create role bhorsha and database bhorsha
-        Container->>Container: run 01_schema.sql
-        Container->>Container: run 02_seed.sql
-        Container->>Container: run 03_typeorm_baseline.sql
-        Container->>Container: restart and listen on TCP 5432
+        DB->>Vol: create role bhorsha and database bhorsha
+        DB->>DB: run 01_schema.sql
+        DB->>DB: run 02_seed.sql
+        DB->>DB: run 03_typeorm_baseline.sql
+        DB->>DB: restart and listen on TCP 5432
     else volume has data
-        Container->>Container: skip init and keep the data
+        DB->>DB: skip init and keep the data
     end
     loop every 5 seconds
-        Health->>Container: pg_isready on 127.0.0.1
+        Health->>DB: pg_isready on 127.0.0.1
     end
     Health-->>Compose: healthy
-    User->>Container: connect on host port 5433
+    Developer->>DB: connect on host port 5433
 ```
 
 Sources: `db/Dockerfile` (healthcheck and `CMD`), `docker-compose.yml`, `db/init/`.
@@ -43,28 +43,25 @@ This runs on a pull request that touches `db/**`, on a `db-v` tag, or locally wi
 ```mermaid
 sequenceDiagram
     autonumber
-    actor Dev as Developer or CI
-    participant Docker as Docker build
-    participant Stage1 as Stage verify
-    participant Gate as build-verify.sh
+    actor Dev as Developer or GitHub Actions
+    participant Pipe as Image Build Pipeline
     participant PG as throwaway PostgreSQL
     participant Stage2 as Stage final
     participant Hub as Docker Hub
 
-    Dev->>Docker: build ./db for amd64 and arm64
-    Docker->>Stage1: FROM postgres 16 alpine, copy init, scripts and gate
-    Stage1->>Gate: run gate
-    Gate->>PG: initdb and start on a socket
-    Gate->>PG: load every init file in order
-    Gate->>PG: run verify.sql, expect ALL CHECKS PASSED
-    Gate->>PG: run constraint-tests.sql, expect 0 failed
+    Dev->>Pipe: build ./db for amd64 and arm64
+    Pipe->>PG: FROM postgres 16 alpine, copy init, scripts and gate
+    Pipe->>PG: initdb and start on a socket
+    Pipe->>PG: load every init file in order
+    Pipe->>PG: run verify.sql, expect ALL CHECKS PASSED
+    Pipe->>PG: run constraint-tests.sql, expect 0 failed
     alt any SQL error or failed check
-        Gate-->>Docker: exit 1, build stops
+        Pipe-->>Dev: exit 1, build stops
     else all checks pass
-        Stage1-->>Stage2: marker file /tmp/verified
+        Pipe-->>Stage2: marker file /tmp/verified
         Stage2->>Stage2: copy SQL into init and scripts folders
         alt pull request
-            Docker-->>Dev: check passes, nothing pushed
+            Pipe-->>Dev: check passes, nothing pushed
         else db-v tag or manual run
             Stage2->>Hub: push image with tags
             Hub-->>Dev: tags 2.0.0, 2.0 and latest
@@ -83,8 +80,8 @@ sequenceDiagram
     autonumber
     participant A as Rider A request
     participant B as Rider B request
-    participant API as Backend API
-    participant DB as PostgreSQL
+    participant API as Bhorsha Backend
+    participant DB as PostgreSQL Database
 
     A->>API: accept join request
     B->>API: accept join request
@@ -101,7 +98,7 @@ sequenceDiagram
     API-->>B: 409 seat no longer available
 ```
 
-Sources: `db/init/01_schema.sql` (`ck_rides_seats_free`, `uq_ride_passengers_one_live_seat_per_rider`, `trg_join_requests_status_transition`), `README.md` section 11, `db/scripts/constraint-tests.sql` (last-seat race test).
+Sources: `db/init/01_schema.sql` (`ck_rides_seats_free`, `uq_ride_passengers_one_live_seat_per_rider`, `trg_join_requests_status_transition`), `README.md` section 11, `db/scripts/constraint-tests.sql` (the last-seat and accept race tests). The design decision is in [ADR-0007](../04-adr/0007-use-conditional-updates-for-concurrency-control.md).
 
 ## Scenario 4: health check of the backend against the database
 
@@ -111,20 +108,18 @@ Sources: `db/init/01_schema.sql` (`ck_rides_seats_free`, `uq_ride_passengers_one
 sequenceDiagram
     autonumber
     actor Caller
-    participant Ctrl as DbHealthController
+    participant Ctrl as Health Controller
     participant DS as TypeORM DataSource
-    participant PG as PostgreSQL
+    participant DB as PostgreSQL Database
 
     Caller->>Ctrl: GET health db
     Ctrl->>DS: query one SELECT with sub-selects
-    DS->>PG: run query
-    PG-->>DS: database, latestMigration, users, rides, liveRides
+    DS->>DB: run query
+    DB-->>DS: database, latestMigration, users, rides, liveRides
     DS-->>Ctrl: row
     Ctrl-->>Caller: status ok plus the row
 ```
 
 Sources: `src/database/db-health.controller.ts`, `src/database/database.module.ts`.
 
-## Related
-- [Deployment view](07-deployment-view.md)
-- [Crosscutting concepts](08-crosscutting-concepts.md)
+**Evidence:** `db/Dockerfile`, `db/build-verify.sh`, `docker-compose.yml`, `.github/workflows/publish-db-image.yml`, `db/init/01_schema.sql`, `db/scripts/constraint-tests.sql`, `src/database/db-health.controller.ts`, `README.md` (section 11).

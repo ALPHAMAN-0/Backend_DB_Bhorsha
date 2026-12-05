@@ -1,33 +1,28 @@
-# Documentation
+# Bhorsha database: documentation
 
-Documentation for the Bhorsha database in this repository (`Backend_DB_Bhorsha`). The main project overview is in the [repository README](../README.md).
+The database of Bhorsha, a ride-sharing app for Bangladesh (bike, car and CNG rides, with shared rides). This repository holds the PostgreSQL 16 schema, its business rules, the demo data and the scripts that build the Docker image `siam001/bhorsha-db` from them. The NestJS backend and the frontend are in other repositories. For setup steps, see the [repository README](../README.md).
 
-## What is here
+## The five pillars
 
-| Folder or file | Holds |
-|----------------|-------|
-| [architecture/](architecture/README.md) | arc42 architecture documentation: 12 sections, one file each |
-| [adr/](adr/README.md) | Architecture decision records, numbered, with a [template](adr/template.md) |
-| [requirements/traceability-matrix.md](requirements/traceability-matrix.md) | Requirements traceability matrix: each requirement, its design, its code and its tests |
+| # | Pillar | What it answers | Start here |
+|---|--------|-----------------|------------|
+| 1 | Docs as Code | How these docs are written, reviewed and kept current | [01-docs-as-code](01-docs-as-code/README.md) |
+| 2 | arc42 | The whole architecture, in 12 standard sections | [02-arc42](02-arc42/README.md) |
+| 3 | C4 model | Architecture diagrams: context, containers, components, code | [03-c4-model](03-c4-model/README.md) |
+| 4 | ADR (MADR) | Why each significant technical decision was made | [04-adr](04-adr/README.md) |
+| 5 | RTM | Requirement, design, code and test, and the gaps | [05-rtm](05-rtm/README.md) |
 
-The Bhorsha backend and frontend are separate repositories. They are documented there.
+## Where to start
 
-## Docs as code
+| You are... | Read |
+|------------|------|
+| New to the project | [arc42 §1 Introduction](02-arc42/01-introduction-and-goals.md), then [C4 Level 1](03-c4-model/01-system-context.md) and [Level 2](03-c4-model/02-container.md) |
+| About to change the schema, the image or the TypeORM files | [Docs as Code guide](01-docs-as-code/README.md) and [ADR index](04-adr/README.md) |
+| Reviewing or testing | [Traceability matrix](05-rtm/README.md) |
+| Running or deploying it | [arc42 §7 Deployment view](02-arc42/07-deployment-view.md) and [C4 deployment](03-c4-model/05-deployment.md) |
 
-These rules apply to every change in this repository.
+## Status
 
-1. **Docs live in the repo, next to the code.** They are Markdown files under `docs/`.
-2. **Diagrams are Mermaid.** They are written as text inside Markdown, so they render on GitHub and are reviewed like code.
-3. **Docs change in the same pull request as the code they describe.** A change to `db/init/`, `db/scripts/`, `src/database/` or the compose files updates the affected docs in that pull request.
-4. **New architectural decisions get a new ADR.** Do not rewrite an accepted ADR. If a decision changes, write a new ADR that supersedes the old one, and mark the old one as superseded.
-5. **Each new requirement gets a row in the RTM.** Add the design link, the code path, the test path and the status. Every backticked path in the matrix must exist.
-6. **Facts come from the code.** If a value cannot be shown from the repo, mark it `(inferred)` or leave it out.
-
-## Checking the docs
-
-Before a pull request is opened:
-
-- every file linked from `docs/` exists,
-- every backticked path in the RTM exists in the repo,
-- the constraint names in arc42 section 8 match the names in `db/init/01_schema.sql`,
-- Mermaid diagrams render on GitHub (preview the Markdown file in the pull request).
+| Generated | Commit | Scope |
+|-----------|--------|-------|
+| 2026-12-06 | `25230e0` | Whole repository. Migrated from the 2026-12-05 layout: arc42, ADRs and RTM moved into the numbered folders, and the C4 model and Docs as Code pages added. |

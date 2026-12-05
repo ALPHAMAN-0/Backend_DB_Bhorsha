@@ -1,6 +1,10 @@
 # 5. Building Block View
 
-## Level 1: the repository
+This section shows the parts of the repository and how they fit together. The container and component diagrams are in the C4 model.
+
+## Level 1: the repository (whitebox)
+
+The repository has three groups: the `db/` folder that goes into the image, the `src/` folder that the backend copies, and the run and publish files. The containers are drawn in [C4 Level 2](../03-c4-model/02-container.md) and the parts of the data access library in [C4 Level 3](../03-c4-model/03-component.md).
 
 ```mermaid
 flowchart TB
@@ -52,7 +56,7 @@ flowchart TB
 | Seed | Demo accounts and a demo story with times relative to now. | `db/init/02_seed.sql` |
 | Baseline marker | Records the baseline migration in `typeorm_migrations`. | `db/init/03_typeorm_baseline.sql` |
 | Verification | Checks shape, pricing, seats, demo story and trust rules. | `db/scripts/verify.sql` |
-| Constraint tests | 47 tests. Each refused or accepted operation runs in a rolled-back sub-transaction. | `db/scripts/constraint-tests.sql` |
+| Constraint tests | 47 tests (37 refused operations, 10 allowed ones). Each runs in a sub-transaction that is rolled back. | `db/scripts/constraint-tests.sql` |
 | Test gate | Starts a throwaway PostgreSQL, loads the SQL and runs both test scripts. | `db/build-verify.sh` |
 | Image recipe | Stage 1 tests. Stage 2 copies files into the published image. | `db/Dockerfile` |
 | Build context filter | Lets only the SQL, the gate script and the Dockerfile reach the builder. | `db/.dockerignore` |
@@ -72,66 +76,21 @@ flowchart TB
 
 ## Level 2: the schema by module
 
-The 13 tables follow the module grouping in `src/database/entities/index.ts`.
+The 13 tables follow the module grouping in `src/database/entities/index.ts`. The diagram is in [C4 Level 3](../03-c4-model/03-component.md#postgresql-database-schema).
 
-```mermaid
-flowchart LR
-    subgraph IDN["identity"]
-        users["users"]
-    end
-    subgraph FLT["fleet"]
-        dp["driver_profiles"]
-        veh["vehicles"]
-    end
-    subgraph PRC["pricing"]
-        fr["fare_rules"]
-    end
-    subgraph TRP["trips"]
-        rides["rides"]
-        rp["ride_passengers"]
-        rat["ratings"]
-    end
-    subgraph SHR["sharing"]
-        ro["route_offers"]
-        jr["join_requests"]
-    end
-    subgraph TRS["trust"]
-        sc["support_cases"]
-        st["strikes"]
-        ap["appeals"]
-    end
-    subgraph AUD["audit"]
-        al["audit_logs"]
-    end
-
-    dp --> veh
-    dp --> rides
-    veh --> rides
-    rides --> rp
-    rides --> rat
-    dp --> ro
-    ro --> jr
-    rides --> jr
-    jr --> rp
-    sc --> st
-    st --> ap
-    users --> dp
-    users --> rp
-    users --> sc
-    users --> al
-```
-
-| Module | Tables | Triggers in `01_schema.sql` |
+| Module | Tables | Triggers and checks in `01_schema.sql` |
 |---|---|---|
-| identity | `users` | `trg_users_updated_at` |
-| fleet | `driver_profiles`, `vehicles` | `trg_driver_profiles_updated_at`, `trg_vehicles_updated_at` |
-| pricing | `fare_rules` | `trg_fare_rules_regulation_frozen`, `trg_fare_rules_updated_at` |
-| trips | `rides`, `ride_passengers`, `ratings` | `trg_rides_status_transition`, `trg_rides_update_guards`, `trg_ride_passengers_status_transition`, plus updated_at triggers |
-| sharing | `route_offers`, `join_requests` | `trg_join_requests_status_transition`, plus updated_at triggers |
-| trust | `support_cases`, `strikes`, `appeals` | `trg_appeals_separation_of_duties`, plus updated_at triggers |
-| audit | `audit_logs` | `trg_audit_logs_append_only` |
+| identity | `users` | `trg_users_updated_at`, `ck_users_phone_format`, `uq_users_phone` |
+| fleet | `driver_profiles`, `vehicles` | `trg_driver_profiles_updated_at`, `trg_vehicles_updated_at`, `uq_vehicles_reg_no_active` (partial index) |
+| pricing | `fare_rules` | `trg_fare_rules_regulation_frozen`, `trg_fare_rules_updated_at`, `ck_fare_rules_within_ceiling` |
+| trips | `rides`, `ride_passengers`, `ratings` | `trg_rides_status_transition`, `trg_rides_update_guards`, `trg_ride_passengers_status_transition`, `uq_rides_one_active_per_driver`, `uq_ride_passengers_one_live_seat_per_rider`, plus updated_at triggers |
+| sharing | `route_offers`, `join_requests` | `trg_join_requests_status_transition`, `ck_join_requests_fare_within_ceiling`, plus updated_at triggers |
+| trust | `support_cases`, `strikes`, `appeals` | `trg_appeals_separation_of_duties`, `uq_strikes_case_user_live` (partial index), plus updated_at triggers |
+| audit | `audit_logs` | `trg_audit_logs_append_only`, `ck_audit_logs_no_secrets` |
 
-Source for the table: `db/init/01_schema.sql`. The diagram shows the main foreign keys only.
+The main foreign keys are: driver profile to user (1:1), vehicle to driver, ride to driver and vehicle (a composite key), ride passenger to ride and user, join request to ride or route offer, strike to support case and user, appeal to strike. Every foreign key uses `ON DELETE RESTRICT`.
+
+Source for the table: `db/init/01_schema.sql`.
 
 ## Level 2: the TypeScript side
 
@@ -140,6 +99,10 @@ Source for the table: `db/init/01_schema.sql`. The diagram shows the main foreig
 | Entities | `src/database/entities/user.entity.ts`, `driver-profile.entity.ts`, `vehicle.entity.ts`, `fare-rule.entity.ts`, `ride.entity.ts`, `ride-passenger.entity.ts`, `route-offer.entity.ts`, `join-request.entity.ts`, `rating.entity.ts`, `support-case.entity.ts`, `strike.entity.ts`, `appeal.entity.ts`, `audit-log.entity.ts` | Each has a comment that names the module and the rule it relies on. |
 | Shared types | `src/database/entities/enums.ts`, `src/database/entities/pricing-snapshot.ts`, `src/database/entities/index.ts` | `index.ts` exports the `ENTITIES` list. |
 
-## Related
-- [Runtime view](06-runtime-view.md)
-- [Deployment view](07-deployment-view.md)
+## Important interfaces
+
+- **SQL to the backend:** the TypeORM connection, configured by the environment variables listed in [§7](07-deployment-view.md#environment-variables).
+- **Constraint names to the API:** a refused write is reported with its SQLSTATE and constraint name. The backend maps them to HTTP statuses ([§8](08-crosscutting-concepts.md#error-handling-and-api-mapping)).
+- **Schema to the backend migration:** the baseline migration reads `db/init/01_schema.sql` at run time, relative to the working directory.
+
+**Evidence:** `db/init/01_schema.sql`, `db/scripts/constraint-tests.sql`, `db/build-verify.sh`, `db/Dockerfile`, `src/database/entities/index.ts`, `src/database/typeorm.config.ts`, `src/database/migrations/1794441600000-SchemaBaseline.ts`, `docker-compose.yml`.
